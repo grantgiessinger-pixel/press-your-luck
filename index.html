@@ -149,6 +149,16 @@ textarea.field{min-height:180px;font-size:16px;line-height:1.4;resize:vertical;f
 .chk{display:flex;gap:6px;align-items:center;font-size:15px;color:var(--muted);white-space:nowrap}
 .mini.add{background:var(--green);border-color:var(--mint);color:#fff}
 .empty{color:var(--muted);font-size:16px;font-style:italic}
+.bgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (max-width:640px){.bgrid{grid-template-columns:1fr}}
+.bgout{margin-top:12px;display:grid;gap:10px}
+.bgbig{background:rgba(125,255,168,.08);border:1px solid rgba(125,255,168,.35);border-radius:10px;padding:12px 14px;font-size:18px;line-height:1.35}
+.bgbig b{font-family:var(--display);font-weight:400;color:var(--gold);font-size:26px}
+.bgbig.warn{background:rgba(255,107,125,.1);border-color:rgba(255,143,163,.5)}
+.bgtab{width:100%;border-collapse:collapse;font-size:16px}
+.bgtab th,.bgtab td{padding:4px 8px;text-align:right;border-bottom:1px solid rgba(169,182,230,.2)}
+.bgtab th:first-child,.bgtab td:first-child{text-align:left}
+.bgtab tr.pick td{color:var(--gold);font-weight:800}
 .odds{display:grid;gap:8px}
 .orow{display:grid;grid-template-columns:minmax(0,1.6fr) auto auto minmax(0,1.4fr);gap:10px;align-items:center}
 .orow .on{font-weight:800;font-size:17px}
@@ -540,6 +550,16 @@ svg.cc[data-rig]{transform-origin:50% 100%!important;transition:none!important;a
       <div class="row" style="justify-content:space-between;margin-bottom:6px"><h3 style="margin:0">Odds (admin)</h3><button class="mini" type="button" data-odds-reset>Reset to defaults</button></div>
       <p class="tip" style="margin:0 0 10px">How often the light stops on each kind of square when someone presses STOP. Type a new "1 in" number and the game adjusts. The estimates update as you change prizes and odds. You can also change these mid-game from Host controls.</p>
       <div class="odds" id="oddsSetup"></div>
+    </div>
+    <div class="card" id="budgetCard">
+      <h3>Prize budget calculator (admin)</h3>
+      <p class="tip" style="margin:0 0 10px">Type the total prize money you want to give out across all teams. Using your odds, money settings, and question settings, the game simulates thousands of games and tells you how many spins each team should get and how many questions to ask.</p>
+      <div class="bgrid">
+        <label><span class="lbl">Total prize budget (all teams)</span><input class="field" type="number" id="bgTotal" min="0" step="25" placeholder="1300"></label>
+        <label><span class="lbl">Chance other teams also get a question right</span><select class="field" id="bgOther"><option value="0">0% (only the first team)</option><option value=".25">25%</option><option value=".5" selected>50%</option><option value=".75">75%</option><option value="1">100% (everyone)</option></select></label>
+      </div>
+      <div class="row" style="margin-top:10px"><button class="mini add" type="button" id="bgGo">Calculate</button><span class="tip" id="bgNote" style="margin:0"></span></div>
+      <div class="bgout" id="bgOut"></div>
     </div>
     <div class="card">
       <h3>Real money</h3>
@@ -1612,6 +1632,56 @@ function oddsSet(cat,n){n=Math.max(1,Math.min(999,Math.round(n)));const {has}=od
   const cap=has[cat]*0.97;if(target>cap)target=cap;ODDS[cat]=Math.min(400,Math.max(.001,oddsSolve(cat,target)));store('pyl-odds',ODDS);renderOdds()}
 document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.odds;if(!k)return;const v=parseFloat(e.target.value);if(!isNaN(v)&&v>=1)oddsSet(k,v);else renderOdds()});
 document.addEventListener('click',e=>{if(e.target.closest('[data-odds-reset]')){ODDS=Object.assign({},ODDS_DEF);store('pyl-odds',ODDS);renderOdds()}});
+/* ---- prize budget calculator ---- */
+function simTeam(spins,boards){let m=0,s=spins,wh=0,sh=0,dbl=false,cap=span(),guard=0;
+  const land=b=>{let t=0;for(const it of b)t+=LW(it);let r=Math.random()*t;for(let i=0;i<b.length;i++){r-=LW(b[i]);if(r<=0)return i}return 0};
+  while(s>0&&guard++<200){s--;const b=boards[rnd(boards.length)];let i=land(b),it=b[i],hop=0;
+    while(hop<3&&(it.gag||it.ud||it.lr||it.move)){i=(i+(it.move?it.move:(Math.random()<.5?1:-1)*(it.ud?2:1))+18*4)%18;it=b[i];hop++}
+    let v=0;
+    if(it.w){if(sh>0){sh--;continue}m=0;wh++;if(wh>=4)break;continue}
+    if(it.v&&!it.prize){v=it.v;if(it.spin)s++}
+    else if(it.prize){v=it.v||0;if(it.spin)s++}
+    else if(it.mystery){if(Math.random()<.15)s++;v=cashVal(.3+Math.random()*.35)}
+    else if(it.shield){sh++;continue}
+    else if(it.dbl){dbl=true;continue}
+    else if(it.steal){if(Math.random()<.7)s++;else v=cashVal(.1)}
+    else if(it.lose1){if(wh>0)wh--;else v=cashVal(.1)}
+    if(v>0){if(dbl){v*=2;dbl=false}m=Math.min(cap,m+v)}}
+  return m}
+function budgetCurve(boards,T,stopAt){const rows=[];let peak=0;
+  for(let sp=1;sp<=25;sp++){const res=[];for(let t=0;t<T;t++)res.push(PAY.min+simTeam(sp,boards));res.sort((a,b)=>a-b);
+    const mean=res.reduce((a,b)=>a+b,0)/T;rows.push({sp,mean,lo:res[Math.floor(T*.25)],hi:res[Math.floor(T*.75)],z:res.filter(x=>x<=PAY.min).length/T,mx:res.filter(x=>x>=PAY.max).length/T});
+    peak=Math.max(peak,mean);if(stopAt!=null&&mean>stopAt+60)break;if(sp>6&&mean<peak-25)break}
+  return rows}
+function budgetPick(rows,per){for(const r of rows)if(r.mean>=per-10)return r;let best=rows[0];for(const r of rows)if(r.mean>best.mean)best=r;return best}
+function budgetRun(){
+  const total=parseFloat($('#bgTotal').value),n=+$('#pcount').value||2,out=$('#bgOut');store('pyl-budget',{total:$('#bgTotal').value,other:$('#bgOther').value});
+  out.innerHTML='';if(!(total>0)){$('#bgNote').textContent='Type a total prize budget first.';return}
+  const per=total/n,minT=PAY.min*n,maxT=PAY.max*n;
+  if(total<minT||total>maxT){out.innerHTML=`<div class="bgbig warn">With ${plural(n,'team')}, the total has to be between <b>${money(minT)}</b> and <b>${money(maxT)}</b> (everyone takes home ${money(PAY.min)} to ${money(PAY.max)}). Change the budget, or the Real money amounts below.</div>`;$('#bgNote').textContent='';return}
+  $('#bgNote').textContent='Simulating thousands of games...';
+  setTimeout(()=>{
+    const keep=S.players;S.players=[];const boards=[];for(let i=0;i<1200;i++)boards.push(makeBoard());S.players=keep;
+    let rows=budgetCurve(boards,2500,per),best=budgetPick(rows,per),sugg=null;const catW=ODDS.cat;
+    if(best.mean<per-15){
+      for(const k of [.8,.65,.5,.4,.3,.22,.16,.12,.08,.05]){ODDS.cat=catW*k;const r2=budgetCurve(boards,700,per);if(Math.max(...r2.map(r=>r.mean))>=per){sugg=catW*k;break}}
+      if(sugg){ODDS.cat=sugg;rows=budgetCurve(boards,2500,per);best=budgetPick(rows,per)}
+      const est=sugg?oddsEst(ODDS).sh.cat:0;ODDS.cat=catW;if(sugg)sugg={w:sugg,one:Math.max(1,Math.round(1/est))}}
+    const curOne=Math.max(1,Math.round(1/oddsEst(ODDS).sh.cat));
+    const fs=Math.max(1,parseInt($('#quizFirst').value,10)||3),pq=Math.max(1,parseInt($('#quizSpins').value,10)||1),oth=parseFloat($('#bgOther').value)||0;
+    const perQ=(fs+pq*oth*(n-1))/n;
+    const start=Array.from({length:n},(_,i)=>Math.max(0,parseInt(($('#psp'+i)||{}).value,10)||0)),avgStart=start.reduce((a,b)=>a+b,0)/n;
+    const need=Math.max(0,best.sp-avgStart),qs=Math.ceil(need/perQ-1e-9),have=parseQuiz().length;
+    const r5=v=>money(Math.round(v/5)*5),short=best.mean<per-15;
+    const tbl=rows.filter(r=>Math.abs(r.sp-best.sp)<=3).map(r=>`<tr class="${r===best?'pick':''}"><td>${plural(r.sp,'spin')}</td><td>${r5(r.mean)}</td><td>${money(r.lo)} to ${money(r.hi)}</td><td>${Math.round(r.z*100)}%</td><td>${r5(r.mean*n)}</td></tr>`).join('');
+    out.innerHTML=`<div class="bgbig${short?' warn':''}">${sugg?`To reach your budget, make the cats show up less: set <b>Cat Whammies to about 1 in ${sugg.one}</b> (now 1 in ${curOne}).<br><button class="mini add" type="button" id="bgApply" style="margin:6px 0">Apply these odds</button><br>Then ask`:'Ask'} about <b>${qs} question${qs===1?'':'s'}</b> so each team gets about <b>${plural(best.sp,'spin')}</b>${avgStart?` (including ${avgStart%1?avgStart.toFixed(1):avgStart} starting)`:''}.<br>Expected payout: about ${r5(best.mean)} per team, ${r5(best.mean*n)} total (your budget: ${money(total)}).<br>${Math.round(best.z*100)}% of teams end up at the ${money(PAY.min)} minimum (a Whammy wiped them) and ${Math.round(best.mx*100)}% max out at ${money(PAY.max)}.${have?`<br>You have ${plural(have,'question')} entered${have<qs?`, so add ${qs-have} more`:have>qs?`, so you can skip ${have-qs}`:', which is just right'}.`:''}${short?`<br>Even with fewer cats, these settings top out near ${r5(best.mean*n)} total, so this is the closest match.`:''}</div>
+      <table class="bgtab"><thead><tr><th>Spins per team</th><th>Avg per team</th><th>Most teams land</th><th>Wiped to min</th><th>Avg total</th></tr></thead><tbody>${tbl}</tbody></table>
+      <p class="tip" style="margin:0">Why more spins don't always mean more money: a Whammy wipes the board, so after a point extra spins mostly add Whammy risk. Assumes each question gives ${fs} spins to the first right answer and ${pq} to each other team that gets it right ${Math.round(oth*100)}% of the time (about ${perQ.toFixed(1)} spins per team per question). Real games vary; the cats are random.</p>`;
+    const ap=$('#bgApply');if(ap&&sugg)ap.onclick=()=>{ODDS.cat=sugg.w;store('pyl-odds',ODDS);renderOdds();budgetRun()};
+    $('#bgNote').textContent='';
+  },30)}
+$('#bgGo').onclick=budgetRun;$('#bgTotal').addEventListener('keydown',e=>{if(e.key==='Enter')budgetRun()});
+{const bs=load('pyl-budget');if(bs){if(bs.total)$('#bgTotal').value=bs.total;if(bs.other)$('#bgOther').value=bs.other}}
 function oddsDirty(){OS=null;if(!$('#setup').hidden||!$('#host').hidden)renderOdds()}
 function renderPrizes(){
   $('#zList').innerHTML=PRIZES.length?PRIZES.map((z,i)=>`<div class="erow zrow"><input class="field" data-zi="${i}" data-k="name" id="zn${i}" type="text" maxlength="48" placeholder="Prize name" value="${esc(z.name)}"><input class="field" data-zi="${i}" data-k="v" id="zv${i}" type="number" min="0" step="5" placeholder="$ value" value="${z.v||''}" aria-label="Dollar value"><label class="chk"><input type="checkbox" data-zi="${i}" data-k="spin" ${z.spin?'checked':''}> + spin</label><label class="chk fake" title="Shows on the board for laughs but can never be won"><input type="checkbox" data-zi="${i}" data-k="fake" ${z.fake?'checked':''}> fake</label><button class="del" type="button" data-zdel="${i}">Delete</button></div>`).join(''):'<p class="empty">No prizes. The board is all cash.</p>';

@@ -149,6 +149,15 @@ textarea.field{min-height:180px;font-size:16px;line-height:1.4;resize:vertical;f
 .chk{display:flex;gap:6px;align-items:center;font-size:15px;color:var(--muted);white-space:nowrap}
 .mini.add{background:var(--green);border-color:var(--mint);color:#fff}
 .empty{color:var(--muted);font-size:16px;font-style:italic}
+.odds{display:grid;gap:8px}
+.orow{display:grid;grid-template-columns:minmax(0,1.6fr) auto auto minmax(0,1.4fr);gap:10px;align-items:center}
+.orow .on{font-weight:800;font-size:17px}
+.orow .on small{display:block;font-weight:600;color:var(--muted);font-size:13px}
+.orow .field{width:6em;font-size:17px;padding:6px 8px}
+.orow .ot{color:var(--mint);font-weight:700;font-size:15px}
+.orow .ot.warn{color:#ff8fa3}
+.hodds summary{cursor:pointer;font-weight:800;color:var(--gold);margin-top:6px}
+@media (max-width:640px){.orow{grid-template-columns:1fr auto auto}.orow .ot{grid-column:1/-1}}
 .pwon{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.25em;margin-top:.3em;max-height:3.4em;overflow:hidden}
 .pwl{font-weight:800;font-size:.72em;letter-spacing:.12em;color:var(--mint)}
 .pchip{font-weight:800;font-size:.78em;line-height:1.25;background:var(--gold);color:var(--ink);border-radius:999px;padding:0 .6em;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -528,6 +537,11 @@ svg.cc[data-rig]{transform-origin:50% 100%!important;transition:none!important;a
       <div class="row" style="margin-top:10px"><button class="mini add" id="zAdd" type="button">+ Add prize</button></div>
     </div>
     <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:6px"><h3 style="margin:0">Odds (admin)</h3><button class="mini" type="button" data-odds-reset>Reset to defaults</button></div>
+      <p class="tip" style="margin:0 0 10px">How often the light stops on each kind of square when someone presses STOP. Type a new "1 in" number and the game adjusts. The estimates update as you change prizes and odds. You can also change these mid-game from Host controls.</p>
+      <div class="odds" id="oddsSetup"></div>
+    </div>
+    <div class="card">
       <h3>Real money</h3>
       <p class="tip" style="margin:0 0 12px">Everyone starts the board at $0 to make it a real game, but nobody loses: each team takes home the guaranteed amount plus whatever is on their board, up to the maximum. A Whammy wipes the board back to $0. Square values are sized so that with about 5 spins per team, most games finish comfortably in between.</p>
       <div class="pay" style="grid-template-columns:repeat(2,minmax(0,1fr))">
@@ -586,6 +600,7 @@ svg.cc[data-rig]{transform-origin:50% 100%!important;transition:none!important;a
     <div id="hostRows"></div>
     <div class="hq"><label><span class="lbl">Add a question</span><input class="field" id="hqQ" type="text" placeholder="Question"></label><label><span class="lbl">Answer</span><input class="field" id="hqA" type="text" placeholder="Answer (optional)"></label><button class="mini add" id="hqAdd" type="button">Add</button></div>
     <p class="tip" id="hqNote" style="margin:0"></p>
+    <details class="hodds"><summary>Odds: how often the light stops on each square</summary><div class="odds" id="oddsHost"></div><button class="mini" type="button" data-odds-reset style="margin-top:6px">Reset to defaults</button></details>
   </div>
 </div>
 
@@ -826,10 +841,18 @@ function startSpin(){
   if(p.passed>0){p.passed--;S.fromPassed=true}else{p.spins--;S.fromPassed=false}
   lock(300);S.phase='spinning';playCue('spin');S.board=makeBoard();S.lit=rnd(18);S.msg=`${p.name}, say STOP!`;S.big=true;
   renderAll();
-  S.t1=setInterval(()=>{let n;do{n=rnd(18)}while(n===S.lit);S.lit=n;renderLit();SFX.tick()},115);
-  S.t2=setInterval(()=>{S.board=makeBoard();renderTiles()},650);
+  S.t1=setInterval(()=>{S.lit=pickLit();renderLit();SFX.tick()},115);
+  S.t2=setInterval(()=>{S.board=makeBoard();S.lit=pickLit();renderTiles()},650);
 }
 function flash(i){const el=tiles[i];el.classList.remove('landed');void el.offsetWidth;el.classList.add('landed');setTimeout(()=>el.classList.remove('landed'),1100)}
+/* landing odds: the light visits real prizes rarely and cash squares more often */
+const ODDS_DEF={prize:.25,gag:.35,cash:1.6,cat:1,special:1};
+let ODDS=Object.assign({},ODDS_DEF,load('pyl-odds')||{});
+const ODDS_CAT=[['prize','Real prizes','the BIG PRIZE squares'],['cash','Money squares','cash, including + One Spin'],['cat','Cat Whammies','Addi, Mike, and Wrigley'],['special','Special squares','moves, steal, mystery, shield, double, lose-1'],['gag','Fake gag prizes','they slide to the next square']];
+const oddsCat=it=>!it?'special':it.prize?'prize':it.gag?'gag':it.w?'cat':it.v?'cash':'special';
+const LW=it=>Math.max(0,ODDS[oddsCat(it)]??1);
+function pickLit(){let tot=0;const w=S.board.map((it,i)=>{const x=i===S.lit?0:LW(it);tot+=x;return x});let r=Math.random()*tot;for(let i=0;i<w.length;i++){r-=w[i];if(r<=0)return i}return (S.lit+1)%18}
+function fixLanding(){const it=S.board[S.lit];if(!it||!it.prize||Math.random()<.4)return;const cash=S.board.map((x,i)=>x.v&&!x.prize?i:-1).filter(i=>i>=0);if(!cash.length)return;const j=cash[rnd(cash.length)];[S.board[S.lit],S.board[j]]=[S.board[j],S.board[S.lit]];renderTiles()}
 function stopSpin(){
   if(S.phase!=='spinning')return;
   clearInterval(S.t1);clearInterval(S.t2);stopCue(.12);S.phase='landing';SFX.stop();
@@ -860,7 +883,7 @@ function resolveSquare(depth,g){
     S.msg='MYSTERY PRIZE...';S.big=true;renderPanel();SFX.drumroll();
     setTimeout(()=>{if(g!==S.gen)return;const won=new Set();S.players.forEach(p=>(p.prizes||[]).forEach(z=>won.add(z.id)));
       const av=PRIZES.filter(z=>z.name&&!z.fake&&!won.has(z.id)),r=Math.random();
-      if(av.length&&r<.3){const z=av[rnd(av.length)];applyResult({prize:z.id,label:z.name,v:Math.max(0,+z.v||0),spin:z.spin?1:0,mystery:1})}
+      if(av.length&&r<.12){const z=av[rnd(av.length)];applyResult({prize:z.id,label:z.name,v:Math.max(0,+z.v||0),spin:z.spin?1:0,mystery:1})}
       else if(r<.45)applyResult({v:cashVal(.2),spin:1,mystery:1})
       else applyResult({v:cashVal(.3+Math.random()*.35),mystery:1})},1400);return;
   }
@@ -1573,7 +1596,23 @@ $('#quizSpins').addEventListener('input',quizCount);$('#quizFirst').addEventList
 let PRIZES=load('pyl-prizes')||[];
 if(!load('pyl-prizes-seed1')){['Craft Beer Brewery Passport','Netflix/Hulu/HBO Max Annual Pass','$700 Southwest Airlines Gift Card','2 Legoland Admission Tickets','California State Park Weekend Camping Fee'].forEach((n,k)=>{if(!PRIZES.some(z=>z.name===n))PRIZES.push({id:'zd'+k,name:n,v:0,spin:false,once:true})});store('pyl-prizes',PRIZES);store('pyl-prizes-seed1',1)}
 if(!load('pyl-prizes-seed2')){['Lifetime Supply of Cat Hair',"Mike's Personal Void","Wrigley's Slightly Used Hairball","Addi's Signed Paw Print",'Cardboard Box Mansion','One Sock (Left)'].forEach((n,k)=>{if(!PRIZES.some(z=>z.name===n))PRIZES.push({id:'zf'+k,name:n,v:0,spin:false,once:false,fake:true})});store('pyl-prizes',PRIZES);store('pyl-prizes-seed2',1)}
-function savePrizes(){store('pyl-prizes',PRIZES)}
+function savePrizes(){store('pyl-prizes',PRIZES);if(typeof oddsDirty==='function')oddsDirty()}
+/* ---- odds admin ---- */
+let OS=null;
+function oddsSample(){if(OS)return OS;const keep=S.players;OS=[];for(let i=0;i<1500;i++)OS.push(makeBoard().map(oddsCat));return OS}
+function oddsEst(w){const sh={prize:0,gag:0,cash:0,cat:0,special:0},has={prize:0,gag:0,cash:0,cat:0,special:0},B=oddsSample();
+  for(const b of B){let t=0;const s={};for(const c of b){t+=w[c];s[c]=(s[c]||0)+w[c]}for(const c in s){has[c]++;if(t>0)sh[c]+=s[c]/t}}
+  for(const c in sh){sh[c]/=B.length;has[c]/=B.length}return {sh,has}}
+function oddsSolve(cat,target){let lo=-7,hi=6;for(let k=0;k<40;k++){const m=(lo+hi)/2,w=Object.assign({},ODDS,{[cat]:Math.exp(m)});(oddsEst(w).sh[cat]<target?lo=m:hi=m)}return Math.exp((lo+hi)/2)}
+function renderOdds(){const {sh,has}=oddsEst(ODDS);
+  const html=ODDS_CAT.map(([k,n,d])=>{const p=sh[k],none=has[k]===0;const one=p>0?Math.max(1,Math.round(1/p)):0;
+    return `<div class="orow"><span class="on">${n}<small>${d}</small></span><span class="lbl">1 in</span><input class="field" type="number" min="1" max="999" data-odds="${k}" value="${none?'':one}" ${none?'disabled':''} aria-label="${n}: 1 in how many spins"><span class="ot${none?' warn':''}">${none?'Not on the board (add some first)':`about ${(p*100).toFixed(p<.1?1:0)}% of stops`}</span></div>`}).join('');
+  ['#oddsSetup','#oddsHost'].forEach(s=>{const el=$(s);if(!el)return;const f=document.activeElement&&el.contains(document.activeElement)?document.activeElement.dataset.odds:null;el.innerHTML=html;if(f){const x=el.querySelector(`[data-odds="${f}"]`);if(x)x.focus()}})}
+function oddsSet(cat,n){n=Math.max(1,Math.min(999,Math.round(n)));const {has}=oddsEst(ODDS);let target=1/n;
+  const cap=has[cat]*0.97;if(target>cap)target=cap;ODDS[cat]=Math.min(400,Math.max(.001,oddsSolve(cat,target)));store('pyl-odds',ODDS);renderOdds()}
+document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.odds;if(!k)return;const v=parseFloat(e.target.value);if(!isNaN(v)&&v>=1)oddsSet(k,v);else renderOdds()});
+document.addEventListener('click',e=>{if(e.target.closest('[data-odds-reset]')){ODDS=Object.assign({},ODDS_DEF);store('pyl-odds',ODDS);renderOdds()}});
+function oddsDirty(){OS=null;if(!$('#setup').hidden||!$('#host').hidden)renderOdds()}
 function renderPrizes(){
   $('#zList').innerHTML=PRIZES.length?PRIZES.map((z,i)=>`<div class="erow zrow"><input class="field" data-zi="${i}" data-k="name" id="zn${i}" type="text" maxlength="48" placeholder="Prize name" value="${esc(z.name)}"><input class="field" data-zi="${i}" data-k="v" id="zv${i}" type="number" min="0" step="5" placeholder="$ value" value="${z.v||''}" aria-label="Dollar value"><label class="chk"><input type="checkbox" data-zi="${i}" data-k="spin" ${z.spin?'checked':''}> + spin</label><label class="chk fake" title="Shows on the board for laughs but can never be won"><input type="checkbox" data-zi="${i}" data-k="fake" ${z.fake?'checked':''}> fake</label><button class="del" type="button" data-zdel="${i}">Delete</button></div>`).join(''):'<p class="empty">No prizes. The board is all cash.</p>';
 }
@@ -1657,7 +1696,7 @@ function openSetup(){
   clearInterval(S.t1);clearInterval(S.t2);
   if(S.phase==='spinning'||S.phase==='landing'){const h=S.history.pop();if(h){const o=JSON.parse(h);S.players=o.players;S.cur=o.cur}S.phase=derivePhase()}
   $('#resumeBtn').hidden=!(S.players.length&&S.phase!=='gameOver');
-  renderPRows();renderCatSetup();renderPay();renderQuiz();renderPrizes();$('#quiz').hidden=true;$('#idle').hidden=false;$('#final').hidden=true;$('#setup').hidden=false;$('#setup').scrollTop=0;
+  renderPRows();renderCatSetup();renderPay();renderQuiz();renderPrizes();OS=null;renderOdds();$('#quiz').hidden=true;$('#idle').hidden=false;$('#final').hidden=true;$('#setup').hidden=false;$('#setup').scrollTop=0;
 }
 
 /* ============ host drawer ============ */
@@ -1677,7 +1716,7 @@ $('#hostRows').addEventListener('input',e=>{const i=e.target.dataset.i,k=e.targe
   renderPanel()});
 $('#hostRows').addEventListener('change',e=>{if(e.target.dataset.k!=='score')return;const p=S.players[e.target.dataset.i];let v=parseInt(e.target.value,10);if(isNaN(v))v=p.score;v=Math.max(0,Math.min(span(),Math.round(v/5)*5));p.score=v;e.target.value=v;renderPanel()});
 $('#reelBtn').onclick=playReel;$('#reelBtn2').onclick=playReel;
-$('#hostBtn').onclick=()=>{if(!S.players.length)return;renderHost();$('#hqNote').textContent=S.phase==='quiz'?'New questions join this round right away.':'';$('#host').hidden=false};
+$('#hostBtn').onclick=()=>{if(!S.players.length)return;renderHost();OS=null;renderOdds();$('#hqNote').textContent=S.phase==='quiz'?'New questions join this round right away.':'';$('#host').hidden=false};
 $('#hostDeck').onclick=e=>{S.deck={};store('pyl-deck',{});e.target.textContent='Cartoon order reset';setTimeout(()=>e.target.textContent='Reset Whammy cartoon order',1500)};
 $('#hostDone').onclick=()=>{$('#host').hidden=true};
 
@@ -2020,6 +2059,7 @@ try{window.claude?.hot?.snapshot?.(()=>({players:S.players,cur:S.cur,history:S.h
 function bootData(d){if(d&&d.inGame&&d.v===2)return d;const g=load('pyl-game');return g&&g.v===2&&g.inGame&&Date.now()-(g.at||0)<36e5*12?g:d}
 window.claude?.hot?.ready?window.claude.hot.ready(d=>boot(bootData(d))):boot(bootData(window.claude?.hot?.data??{}));
 bzRender();if((load('pyl-bz')||{}).on)bzStart();
+renderOdds();
 </script>
 </body>
 </html>
